@@ -1196,4 +1196,20 @@ config MACSMC_POWER
 
 	  Say Y or M here if you have an Apple Silicon based Mac.
 
+
+config CHARGER_SM5703
+	tristate "Silicon Mitus SM5703 charger"
+	depends on MFD_SM5703
+	help
+	  Say Y to enable power-supply and charge-control support for the
+	  charger built into the Silicon Mitus SM5703.
+
+config BATTERY_SM5703_FUELGAUGE
+	tristate "Silicon Mitus SM5703 fuel gauge"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Say Y to expose voltage, temperature and state of charge from the
+	  SM5703 fuel gauge on its separate I2C bus.
+
 endif # POWER_SUPPLY
