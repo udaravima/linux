@@ -727,7 +727,10 @@
 
 &sound {
 	model = "samsung-j2y18lte";
+	widgets = "Speaker", "Speaker";
+	pin-switches = "Speaker";
 	audio-routing =
+		"Speaker", "SPK_OUT",
 		"AMIC1", "MIC BIAS External1",
 		"AMIC2", "MIC BIAS Internal2",
 		"AMIC3", "MIC BIAS External1",
@@ -743,11 +746,15 @@
 	status = "okay";
 };
 
-&adsp_mem {
+/* The SoC DTSI's dynamic ADSP allocation overlaps the modem carveout. */
+/delete-node/ &adsp_mem;
+
+&apr {
 	status = "okay";
 };
 
-&apr {
+/* Enable the LPASS digital codec used by the Primary/Tertiary MI2S links. */
+&lpass_codec {
 	status = "okay";
 };
 
