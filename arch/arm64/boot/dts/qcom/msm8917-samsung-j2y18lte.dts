@@ -236,6 +236,28 @@
 		};
 	};
 
+	/* Downstream routes the A96T316AU over a bit-banged bus on GPIO20/21. */
+	tkey_i2c: i2c-tkey {
+		compatible = "i2c-gpio";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		sda-gpios = <&tlmm 20 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&tlmm 21 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <10>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tkey_i2c_default &tkey_int_default &tkey_power_default>;
+
+		/* Sensor 3: ABOV A96T316AU capacitive touch key MCU. */
+		touchkey@20 {
+			compatible = "abov,a96t316au";
+			reg = <0x20>;
+			interrupt-parent = <&tlmm>;
+			interrupts = <124 IRQ_TYPE_EDGE_FALLING>;
+			power-gpios = <&tlmm 95 GPIO_ACTIVE_HIGH>;
+			firmware-name = "abov/a96t316au_j2y18.fw";
+		};
+	};
+
 	tsp_vdd: regulator-tsp-vdd {		/* downstream imagis,power-gpio */
 		compatible = "regulator-fixed";
 		regulator-name = "tsp_vdd";
@@ -360,6 +382,28 @@
 		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;
+	};
+
+	tkey_int_default: tkey-int-default-state {
+		pins = "gpio124";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	tkey_power_default: tkey-power-default-state {
+		pins = "gpio95";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-high;
+	};
+
+	tkey_i2c_default: tkey-i2c-default-state {
+		pins = "gpio20", "gpio21";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
 	};
 
 };

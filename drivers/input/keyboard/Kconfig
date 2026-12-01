@@ -61,6 +61,17 @@ config KEYBOARD_ADP5588
 	  To compile this driver as a module, choose M here: the
 	  module will be called adp5588-keys.
 
+config KEYBOARD_ABOV_A96T316AU
+	tristate "ABOV A96T316AU capacitive touch keys"
+	depends on I2C
+	help
+	  Say Y here if you want to use the two capacitive keys (back and
+	  recent) provided by an ABOV A96T316AU touch key MCU connected over
+	  I2C.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called a96t316au.
+
 config KEYBOARD_AMIGA
 	tristate "Amiga keyboard"
 	depends on AMIGA
