@@ -348,6 +348,20 @@
 		bias-disable;
 	};
 
+	blsp2_i2c6_default: blsp2-i2c6-default-state {
+		pins = "gpio22", "gpio23";
+		function = "blsp_i2c6";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	blsp2_i2c6_sleep: blsp2-i2c6-sleep-state {
+		pins = "gpio22", "gpio23";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
 };
 
 &blsp1_i2c3 {				/* 78b7000: confirm label */
@@ -367,6 +381,45 @@
 	};
 };
 
+/*
+ * BLSP2 QUP2 can be used either as SPI (blsp2_spi2) or I2C (blsp2_i2c2).
+ * The J2 routes these pins (GPIO22/23) to the accelerometer and proximity
+ * sensor, so describe the I2C function here and keep SPI disabled.
+ */
+&soc {
+	blsp2_i2c2: i2c@7af6000 {
+		compatible = "qcom,i2c-qup-v2.2.1";
+		reg = <0x07af6000 0x600>;
+		interrupts = <GIC_SPI 300 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&gcc GCC_BLSP2_QUP2_I2C_APPS_CLK>,
+			 <&gcc GCC_BLSP2_AHB_CLK>;
+		clock-names = "core", "iface";
+		dmas = <&blsp2_dma 6>, <&blsp2_dma 7>;
+		dma-names = "tx", "rx";
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&blsp2_i2c6_default>;
+		pinctrl-1 = <&blsp2_i2c6_sleep>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+};
+
+/* Sensor 1: STMicroelectronics K2HH accelerometer (downstream I2C bus 6). */
+&blsp2_i2c2 {
+	status = "okay";
+
+	accelerometer@1d {
+		compatible = "st,lis2hh12";
+		reg = <0x1d>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <42 IRQ_TYPE_EDGE_RISING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&acc_int_default>;
+		vdd-supply = <&pm8937_l6>;
+		vddio-supply = <&pm8937_l6>;
+	};
+};
 
 &mdss {
 	status = "okay";
