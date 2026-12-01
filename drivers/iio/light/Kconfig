@@ -556,6 +556,17 @@ config STK3310
 	  Choosing M will build the driver as a module. If so, the module
 	  will be called stk3310.
 
+config STK3013
+	tristate "Sensortek STK3013 proximity sensor"
+	depends on I2C
+	help
+	  Say yes here to get support for the Sensortek STK3013 proximity
+	  sensor. This is a minimal IIO driver exposing a single proximity
+	  channel.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called stk3013.
+
 config ST_UVIS25
 	tristate "STMicroelectronics UVIS25 sensor driver"
 	depends on (I2C || SPI)

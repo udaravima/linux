@@ -419,6 +419,19 @@
 		vdd-supply = <&pm8937_l6>;
 		vddio-supply = <&pm8937_l6>;
 	};
+
+	/* Sensor 2: Sensortek STK3013 proximity sensor (same I2C bus as K2HH). */
+	proximity@48 {
+		compatible = "sensortek,stk3013";
+		reg = <0x48>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <43 IRQ_TYPE_EDGE_FALLING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&prox_int_default>;
+		vdd-supply = <&sm5703_ldo1>;
+		vddio-supply = <&pm8937_l6>;
+		vled-supply = <&pm8937_l17>;
+	};
 };
 
 &mdss {
