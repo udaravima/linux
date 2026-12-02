@@ -806,4 +806,11 @@ config KEYBOARD_CYPRESS_SF
 	  To compile this driver as a module, choose M here: the
 	  module will be called cypress-sf.
 
+config KEYBOARD_ABOV_A96T316
+	tristate "ABOV A96T316AU capacitive touchkey support"
+	depends on I2C
+	help
+	  Say Y here to enable support for ABOV A96T316AU capacitive
+	  touchkeys used on Samsung Galaxy J2 Pro 2018 (j2y18lte).
+
 endif
