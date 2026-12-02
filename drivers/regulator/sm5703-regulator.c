@@ -5,19 +5,41 @@
  */
 
 #include <linux/i2c.h>
+#include <linux/leds.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/regmap.h>
 #include <linux/regulator/driver.h>
 #include <linux/regulator/of_regulator.h>
 
 #define SM5703_REG_CNTL			0x0c
+#define SM5703_REG_FLEDCNTL1		0x14
+#define SM5703_REG_FLEDCNTL4		0x17
+#define SM5703_REG_FLEDCNTL6		0x19
 #define SM5703_REG_LDOOUT1CNTL		0x1a
 #define SM5703_REG_LDOOUT2CNTL		0x1b
 #define SM5703_REG_LDOOUT3CNTL		0x1c
 #define SM5703_REG_BUCKCNTL		0x1d
 #define SM5703_REG_DEVICE_ID		0x1e
+#define SM5703_REG_OTGCURRENTCNTL	0x60
+#define SM5703_REG_STATUS5		0x6b
+
+#define SM5703_OPMODE_MASK		0x07
+#define SM5703_OPMODE_CHARGING_ON	0x05
+#define SM5703_OPMODE_FLASH_BOOST	0x06
+#define SM5703_FLEDEN_MASK		0x03
+#define SM5703_FLEDEN_DISABLE		0x00
+#define SM5703_FLEDEN_MOVIE_MODE	0x01
+#define SM5703_IMLED_MASK		0x1f
+#define SM5703_BSTOUT_MASK		0x0f
+#define SM5703_BSTOUT_4P5		0x05
+#define SM5703_OTGCURRENT_MASK		0x03
+#define SM5703_OTGCURRENT_0P5A		0x00
+#define SM5703_OTGCURRENT_0P9A		0x02
+#define SM5703_STATUS5_VBUSOK		BIT(5)
+#define SM5703_TORCH_MAX_LEVEL		12 /* 130 mA (10 + 12*10 mA) */
 
 #define SM5703_USBLDO1_EN_MASK		BIT(6)
 #define SM5703_USBLDO2_EN_MASK		BIT(7)
@@ -25,6 +47,12 @@
 #define SM5703_LDO_VSEL_MASK		0x07
 #define SM5703_BUCK_EN_MASK		BIT(6)
 #define SM5703_BUCK_VSEL_MASK		0x1f
+
+struct sm5703_data {
+	struct regmap *regmap;
+	struct mutex led_lock;
+	struct led_classdev torch_cdev;
+};
 
 enum sm5703_regulators {
 	SM5703_USBLDO1,
@@ -159,18 +187,84 @@ static const struct regmap_config sm5703_regmap_config = {
 	.max_register = 0x70,
 };
 
+static int sm5703_torch_brightness_set(struct led_classdev *cdev,
+				       enum led_brightness brightness)
+{
+	struct sm5703_data *sm = container_of(cdev, struct sm5703_data, torch_cdev);
+	unsigned int status5 = 0;
+	bool vbus_ok;
+	int ret;
+
+	mutex_lock(&sm->led_lock);
+
+	ret = regmap_read(sm->regmap, SM5703_REG_STATUS5, &status5);
+	if (ret)
+		goto out_unlock;
+
+	vbus_ok = !!(status5 & SM5703_STATUS5_VBUSOK);
+
+	if (brightness == LED_OFF) {
+		ret = regmap_update_bits(sm->regmap, SM5703_REG_FLEDCNTL1,
+					 SM5703_FLEDEN_MASK, SM5703_FLEDEN_DISABLE);
+		if (ret)
+			goto out_unlock;
+
+		ret = regmap_update_bits(sm->regmap, SM5703_REG_CNTL,
+					 SM5703_OPMODE_MASK, SM5703_OPMODE_CHARGING_ON);
+	} else {
+		unsigned int sel = min_t(unsigned int, brightness, SM5703_TORCH_MAX_LEVEL);
+
+		ret = regmap_update_bits(sm->regmap, SM5703_REG_OTGCURRENTCNTL,
+					 SM5703_OTGCURRENT_MASK,
+					 vbus_ok ? SM5703_OTGCURRENT_0P9A : SM5703_OTGCURRENT_0P5A);
+		if (ret)
+			goto out_unlock;
+
+		ret = regmap_update_bits(sm->regmap, SM5703_REG_FLEDCNTL6,
+					 SM5703_BSTOUT_MASK, SM5703_BSTOUT_4P5);
+		if (ret)
+			goto out_unlock;
+
+		ret = regmap_update_bits(sm->regmap, SM5703_REG_FLEDCNTL4,
+					 SM5703_IMLED_MASK, sel);
+		if (ret)
+			goto out_unlock;
+
+		ret = regmap_update_bits(sm->regmap, SM5703_REG_CNTL,
+					 SM5703_OPMODE_MASK,
+					 vbus_ok ? SM5703_OPMODE_CHARGING_ON : SM5703_OPMODE_FLASH_BOOST);
+		if (ret)
+			goto out_unlock;
+
+		ret = regmap_update_bits(sm->regmap, SM5703_REG_FLEDCNTL1,
+					 SM5703_FLEDEN_MASK, SM5703_FLEDEN_MOVIE_MODE);
+	}
+
+out_unlock:
+	mutex_unlock(&sm->led_lock);
+	return ret;
+}
+
 static int sm5703_regulator_probe(struct i2c_client *i2c)
 {
 	struct device *dev = &i2c->dev;
 	struct regulator_config config = {};
+	struct sm5703_data *sm;
 	struct regmap *regmap;
 	unsigned int dev_id = 0;
 	int i, ret;
+
+	sm = devm_kzalloc(dev, sizeof(*sm), GFP_KERNEL);
+	if (!sm)
+		return -ENOMEM;
 
 	regmap = devm_regmap_init_i2c(i2c, &sm5703_regmap_config);
 	if (IS_ERR(regmap))
 		return dev_err_probe(dev, PTR_ERR(regmap),
 				     "Failed to initialize SM5703 regmap\n");
+
+	sm->regmap = regmap;
+	mutex_init(&sm->led_lock);
 
 	ret = regmap_read(regmap, SM5703_REG_DEVICE_ID, &dev_id);
 	if (ret)
@@ -191,6 +285,13 @@ static int sm5703_regulator_probe(struct i2c_client *i2c)
 					     "Failed to register regulator %s\n",
 					     sm5703_regulators_desc[i].name);
 	}
+
+	sm->torch_cdev.name = "white:torch";
+	sm->torch_cdev.max_brightness = SM5703_TORCH_MAX_LEVEL;
+	sm->torch_cdev.brightness_set_blocking = sm5703_torch_brightness_set;
+	ret = devm_led_classdev_register(dev, &sm->torch_cdev);
+	if (ret)
+		dev_warn(dev, "Failed to register SM5703 rear torch LED: %d\n", ret);
 
 	return 0;
 }

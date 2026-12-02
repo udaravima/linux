@@ -15,6 +15,7 @@
 
 #define ABOV_REG_FW_VER		0x01
 #define ABOV_REG_BTNSTATUS_NEW	0x07
+#define ABOV_RESET_DELAY_MS	150
 
 struct abov_tkey {
 	struct i2c_client *client;
@@ -23,15 +24,54 @@ struct abov_tkey {
 	u32 keycodes[2];
 };
 
+/*
+ * A96T316AU requires a STOP between the register-address write and the
+ * data read (separate 1-message transfers rather than SMBus repeated START).
+ */
+static int abov_tkey_read_reg(struct i2c_client *client, u8 reg, u8 *val)
+{
+	struct i2c_msg msg;
+	int ret = -EIO;
+	int retry;
+
+	msg.addr = client->addr;
+	msg.flags = 0;
+	msg.len = 1;
+	msg.buf = &reg;
+
+	for (retry = 0; retry < 3; retry++) {
+		ret = i2c_transfer(client->adapter, &msg, 1);
+		if (ret == 1)
+			break;
+		msleep(10);
+	}
+	if (ret != 1)
+		return ret < 0 ? ret : -EIO;
+
+	msg.flags = I2C_M_RD;
+	msg.len = 1;
+	msg.buf = val;
+
+	for (retry = 0; retry < 3; retry++) {
+		ret = i2c_transfer(client->adapter, &msg, 1);
+		if (ret == 1)
+			return 0;
+		msleep(10);
+	}
+
+	return ret < 0 ? ret : -EIO;
+}
+
 static irqreturn_t abov_tkey_irq(int irq, void *dev_id)
 {
 	struct abov_tkey *tk = dev_id;
-	int val;
+	u8 val = 0;
+	int ret;
 	int menu_data, back_data;
 
-	val = i2c_smbus_read_byte_data(tk->client, ABOV_REG_BTNSTATUS_NEW);
-	if (val < 0) {
-		dev_err(&tk->client->dev, "Failed to read key status: %d\n", val);
+	ret = abov_tkey_read_reg(tk->client, ABOV_REG_BTNSTATUS_NEW, &val);
+	if (ret < 0) {
+		dev_err(&tk->client->dev, "Failed to read key status: %d\n", ret);
 		return IRQ_HANDLED;
 	}
 
@@ -59,7 +99,8 @@ static int abov_tkey_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct abov_tkey *tk;
-	int fw_ver, ret;
+	u8 fw_ver = 0, dummy = 0;
+	int ret;
 
 	tk = devm_kzalloc(dev, sizeof(*tk), GFP_KERNEL);
 	if (!tk)
@@ -82,11 +123,14 @@ static int abov_tkey_probe(struct i2c_client *client)
 	if (ret)
 		return ret;
 
-	msleep(60);
+	msleep(ABOV_RESET_DELAY_MS);
 
-	fw_ver = i2c_smbus_read_byte_data(client, ABOV_REG_FW_VER);
-	if (fw_ver < 0)
-		return dev_err_probe(dev, fw_ver, "Failed to probe ABOV touchkey\n");
+	ret = abov_tkey_read_reg(client, ABOV_REG_FW_VER, &fw_ver);
+	if (ret < 0)
+		return dev_err_probe(dev, ret, "Failed to probe ABOV touchkey\n");
+
+	/* Clear any pending latched key event before enabling IRQ */
+	abov_tkey_read_reg(client, ABOV_REG_BTNSTATUS_NEW, &dummy);
 
 	dev_info(dev, "ABOV A96T316 touchkey detected (fw=0x%02x)\n", fw_ver);
 
