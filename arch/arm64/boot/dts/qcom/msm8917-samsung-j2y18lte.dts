@@ -401,6 +401,13 @@
 		bias-pull-up;
 	};
 
+	earjack_det_default: earjack-det-default-state {
+		pins = "gpio61";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
 };
 
 &blsp1_i2c3 {				/* 78b7000: confirm label */
@@ -726,6 +733,8 @@
 	pin-switches = "Speaker";
 	audio-routing =
 		"Speaker", "SPK_OUT",
+		"Headphone Jack", "HPH_L",
+		"Headphone Jack", "HPH_R",
 		"AMIC1", "MIC BIAS External1",
 		"AMIC2", "MIC BIAS Internal2",
 		"AMIC3", "MIC BIAS External1",
@@ -767,6 +776,10 @@
 	qcom,mbhc-vthreshold-high = <75 225 450 510 540>;
 	qcom,mbhc-vthreshold-low = <25 200 325 500 530>;
 	qcom,micbias1-ext-cap;
+
+	jack-gpios = <&tlmm 61 GPIO_ACTIVE_LOW>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&earjack_det_default>;
 
 	vdd-cdc-io-supply = <&pm8937_l5>;
 	vdd-cdc-tx-rx-cx-supply = <&pm8937_s4>;
