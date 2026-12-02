@@ -1196,4 +1196,11 @@ config MACSMC_POWER
 
 	  Say Y or M here if you have an Apple Silicon based Mac.
 
+config FUEL_GAUGE_SM5703
+	tristate "Silicon Mitus SM5703 Battery Fuel Gauge"
+	depends on I2C
+	help
+	  Say Y here to enable support for the Silicon Mitus SM5703
+	  battery fuel gauge.
+
 endif # POWER_SUPPLY
