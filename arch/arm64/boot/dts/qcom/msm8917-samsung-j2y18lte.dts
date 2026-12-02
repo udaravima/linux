@@ -78,11 +78,6 @@
 			no-map;
 		};
 
-		adsp-fw@8c200000 {
-			reg = <0x0 0x8c200000 0x0 0x01800000>;
-			no-map;
-		};
-
 		venus-fw@8fc00000 {
 			reg = <0x0 0x8fc00000 0x0 0x00400000>;
 			no-map;
@@ -746,8 +741,17 @@
 	status = "okay";
 };
 
-/* The SoC DTSI's dynamic ADSP allocation overlaps the modem carveout. */
-/delete-node/ &adsp_mem;
+/*
+ * The SoC DTSI allocates the ADSP carveout dynamically, which overlaps the
+ * modem firmware region.  Pin it to the J2's fixed 24 MiB carveout instead.
+ */
+&adsp_mem {
+	reg = <0x0 0x8c200000 0x0 0x01800000>;
+	/delete-property/ size;
+	/delete-property/ alignment;
+	/delete-property/ alloc-ranges;
+	status = "okay";
+};
 
 &apr {
 	status = "okay";
@@ -773,10 +777,6 @@
 &gpu {
 	assigned-clocks = <&gcc GFX3D_CLK_SRC>, <&gcc GCC_BIMC_GPU_CLK>;
 	assigned-clock-rates = <484800000>, <400000000>;
-
-
-
-
 	status = "okay";
 };
 
