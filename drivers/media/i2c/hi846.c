@@ -1356,6 +1356,10 @@ static int hi846_set_ctrl(struct v4l2_ctrl *ctrl)
 	ret = pm_runtime_get_if_in_use(&client->dev);
 	if (!ret || ret == -EAGAIN)
 		return 0;
+	if (ret < 0)
+		return ret;
+
+	ret = 0;
 
 	switch (ctrl->id) {
 	case V4L2_CID_ANALOGUE_GAIN:
@@ -1695,6 +1699,7 @@ static int hi846_set_format(struct v4l2_subdev *sd,
 	struct v4l2_mbus_framefmt *mf = &format->format;
 	struct i2c_client *client = v4l2_get_subdevdata(sd);
 	const struct hi846_datafmt *fmt = hi846_find_datafmt(mf->code);
+	const struct hi846_mode *mode;
 	u32 tgt_fps;
 	s32 vblank_def, h_blank;
 
@@ -1704,19 +1709,30 @@ static int hi846_set_format(struct v4l2_subdev *sd,
 		fmt = &hi846_colour_fmts[0];
 	}
 
+	mode = v4l2_find_nearest_size(supported_modes,
+				      ARRAY_SIZE(supported_modes),
+				      width, height, mf->width, mf->height);
+	if (hi846->nr_lanes == 4 && !mode->reg_list_4lane.num_of_regs)
+		mode = &supported_modes[1];
+
+	mf->width = mode->width;
+	mf->height = mode->height;
+	mf->code = HI846_MEDIA_BUS_FORMAT;
+	mf->field = V4L2_FIELD_NONE;
+
 	if (format->which == V4L2_SUBDEV_FORMAT_TRY) {
 		*v4l2_subdev_state_get_format(sd_state, format->pad) = *mf;
 		return 0;
 	}
 
 	if (hi846->nr_lanes == 2) {
-		if (!hi846->cur_mode->reg_list_2lane.num_of_regs) {
+		if (!mode->reg_list_2lane.num_of_regs) {
 			dev_err(&client->dev,
 				"this mode is not supported for 2 lanes\n");
 			return -EINVAL;
 		}
 	} else {
-		if (!hi846->cur_mode->reg_list_4lane.num_of_regs) {
+		if (!mode->reg_list_4lane.num_of_regs) {
 			dev_err(&client->dev,
 				"this mode is not supported for 4 lanes\n");
 			return -EINVAL;
@@ -1732,20 +1748,12 @@ static int hi846_set_format(struct v4l2_subdev *sd,
 
 	hi846->fmt = fmt;
 
-	hi846->cur_mode =
-		v4l2_find_nearest_size(supported_modes,
-				       ARRAY_SIZE(supported_modes),
-				       width, height, mf->width, mf->height);
+	hi846->cur_mode = mode;
 	dev_dbg(&client->dev, "%s: found mode: %dx%d\n", __func__,
 		hi846->cur_mode->width, hi846->cur_mode->height);
 
 	tgt_fps = hi846->cur_mode->fps;
 	dev_dbg(&client->dev, "%s: target fps: %d\n", __func__, tgt_fps);
-
-	mf->width = hi846->cur_mode->width;
-	mf->height = hi846->cur_mode->height;
-	mf->code = HI846_MEDIA_BUS_FORMAT;
-	mf->field = V4L2_FIELD_NONE;
 
 	__v4l2_ctrl_s_ctrl(hi846->link_freq, hi846_get_link_freq_index(hi846));
 	__v4l2_ctrl_s_ctrl_int64(hi846->pixel_rate,
@@ -1818,9 +1826,11 @@ static int hi846_enum_frame_size(struct v4l2_subdev *sd,
 				 struct v4l2_subdev_state *sd_state,
 				 struct v4l2_subdev_frame_size_enum *fse)
 {
+	struct hi846 *hi846 = to_hi846(sd);
 	struct i2c_client *client = v4l2_get_subdevdata(sd);
+	unsigned int i, idx = 0;
 
-	if (fse->pad || fse->index >= ARRAY_SIZE(supported_modes))
+	if (fse->pad)
 		return -EINVAL;
 
 	if (fse->code != HI846_MEDIA_BUS_FORMAT) {
@@ -1828,15 +1838,24 @@ static int hi846_enum_frame_size(struct v4l2_subdev *sd,
 		return -EINVAL;
 	}
 
-	fse->min_width = supported_modes[fse->index].width;
-	fse->max_width = supported_modes[fse->index].width;
-	fse->min_height = supported_modes[fse->index].height;
-	fse->max_height = supported_modes[fse->index].height;
+	for (i = 0; i < ARRAY_SIZE(supported_modes); i++) {
+		if (hi846->nr_lanes == 4 &&
+		    !supported_modes[i].reg_list_4lane.num_of_regs)
+			continue;
+		if (hi846->nr_lanes == 2 &&
+		    !supported_modes[i].reg_list_2lane.num_of_regs)
+			continue;
+		if (idx == fse->index) {
+			fse->min_width = supported_modes[i].width;
+			fse->max_width = supported_modes[i].width;
+			fse->min_height = supported_modes[i].height;
+			fse->max_height = supported_modes[i].height;
+			return 0;
+		}
+		idx++;
+	}
 
-	dev_dbg(&client->dev, "%s: max width: %d max height: %d\n", __func__,
-		fse->max_width, fse->max_height);
-
-	return 0;
+	return -EINVAL;
 }
 
 static int hi846_get_selection(struct v4l2_subdev *sd,
@@ -2085,7 +2104,8 @@ static int hi846_probe(struct i2c_client *client)
 	if (ret)
 		goto err_power_off;
 
-	hi846->cur_mode = &supported_modes[0];
+	hi846->cur_mode = (hi846->nr_lanes == 4) ? &supported_modes[1] :
+						   &supported_modes[0];
 
 	ret = hi846_init_controls(hi846);
 	if (ret) {

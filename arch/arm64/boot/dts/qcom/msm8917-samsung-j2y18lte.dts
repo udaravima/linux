@@ -263,6 +263,30 @@
 		pinctrl-0 = <&tsp_vdd_default>;
 	};
 
+	reg_cam_vio: regulator-cam-vio {
+		compatible = "regulator-fixed";
+		regulator-name = "cam_vio";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		gpio = <&tlmm 39 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+
+		pinctrl-0 = <&cam_vio_en_default>;
+		pinctrl-names = "default";
+	};
+
+	reg_cam_vdig: regulator-cam-vdig {
+		compatible = "regulator-fixed";
+		regulator-name = "cam_vdig";
+		regulator-min-microvolt = <1200000>;
+		regulator-max-microvolt = <1200000>;
+		gpio = <&tlmm 92 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+
+		pinctrl-0 = <&cam_vdig_en_default>;
+		pinctrl-names = "default";
+	};
+
 	leds {					/* rear torch, GPIO 34 (the one your bootloader toggles) */
 		compatible = "gpio-leds";
 		led-torch {
@@ -335,6 +359,27 @@
 		function = "gpio";
 		input-enable;
 		bias-pull-up;
+	};
+
+	cam_sensor_rear_default: cam-sensor-rear-default-state {
+		pins = "gpio36";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_vdig_en_default: cam-vdig-en-default-state {
+		pins = "gpio92";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	cam_vio_en_default: cam-vio-en-default-state {
+		pins = "gpio39";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
 	};
 
 	tsp_vdd_default: tsp-vdd-default-state {
@@ -477,6 +522,58 @@
 		vdd-supply = <&sm5703_ldo1>;
 		vddio-supply = <&pm8937_l6>;
 		vled-supply = <&pm8937_l17>;
+	};
+};
+
+&camss {
+	vdda-supply = <&pm8937_l2>;
+	status = "okay";
+
+	ports {
+		port@0 {
+			reg = <0>;
+
+			csiphy0_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0 1>;
+				remote-endpoint = <&rear_cam_ep>;
+			};
+		};
+	};
+};
+
+&cci {
+	status = "okay";
+};
+
+&cci_i2c0 {
+	camera-sensor@20 {
+		compatible = "hynix,hi846";
+		reg = <0x20>;
+
+		clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
+		assigned-clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
+		assigned-clock-rates = <24000000>;
+
+		pinctrl-0 = <&cam_sensor_rear_default>, <&camss_mclk0_default>;
+		pinctrl-names = "default";
+
+		reset-gpios = <&tlmm 36 GPIO_ACTIVE_LOW>;
+
+		vdda-supply = <&pm8937_l22>;
+		vddd-supply = <&reg_cam_vdig>;
+		vddio-supply = <&reg_cam_vio>;
+
+		orientation = <1>;
+		rotation = <270>;
+
+		port {
+			rear_cam_ep: endpoint {
+				data-lanes = <1 2>;
+				link-frequencies = /bits/ 64 <80000000 200000000>;
+				remote-endpoint = <&csiphy0_ep>;
+			};
+		};
 	};
 };
 
