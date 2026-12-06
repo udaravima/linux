@@ -664,7 +664,7 @@
 			};
 		};
 
-		rng@e3000 {
+		rng: rng@e3000 {
 			compatible = "qcom,prng";
 			reg = <0x000e3000 0x1000>;
 			clocks = <&gcc GCC_PRNG_AHB_CLK>;
@@ -707,7 +707,7 @@
 			#thermal-sensor-cells = <1>;
 		};
 
-		restart@4ab000 {
+		restart: restart@4ab000 {
 			compatible = "qcom,pshold";
 			reg = <0x004ab000 0x4>;
 		};

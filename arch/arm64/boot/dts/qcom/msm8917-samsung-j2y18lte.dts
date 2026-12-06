@@ -21,8 +21,8 @@
 	qcom,board-id = <8 0>;
 
 	aliases {
-        sdhc1 = &sdhc_1;
-        sdhc2 = &sdhc_2;
+        sdhc2 = &sdhc_1;
+        sdhc1 = &sdhc_2;
 	};
 
 	memory@80000000 {
@@ -67,19 +67,9 @@
 		#size-cells = <2>;
 		ranges;
 
-		/* J2 fixed secure and firmware carveouts from the Samsung DTS. */
+		/* J2 fixed secure carveout from the Samsung DTS. */
 		tzapp@84300000 {
 			reg = <0x0 0x84300000 0x0 0x00d00000>;
-			no-map;
-		};
-
-		modem-fw@86800000 {
-			reg = <0x0 0x86800000 0x0 0x05a00000>;
-			no-map;
-		};
-
-		venus-fw@8fc00000 {
-			reg = <0x0 0x8fc00000 0x0 0x00400000>;
 			no-map;
 		};
 
@@ -710,6 +700,51 @@
 	vdddig-supply = <&pm8937_l5>;
 };
 
+/* Modem (MSS) and the BAM DMUX channel it exposes. */
+&modem {
+	mss-supply = <&pm8937_s1>;
+	pll-supply = <&pm8937_l7>;
+	status = "okay";
+};
+
+&mpss_mem {
+	reg = <0x0 0x86800000 0x0 0x05a00000>;
+	status = "okay";
+};
+
+&mba_mem {
+	status = "okay";
+};
+
+&gps_mem {
+	status = "okay";
+};
+
+&memshare {
+	status = "okay";
+};
+
+&bam_dmux {
+	status = "okay";
+};
+
+&bam_dmux_dma {
+	status = "okay";
+};
+
+/* Video decode block. */
+&venus {
+	status = "okay";
+};
+
+&venus_mem {
+	reg = <0x0 0x8fc00000 0x0 0x00400000>;
+	/delete-property/ size;
+	/delete-property/ alignment;
+	/delete-property/ alloc-ranges;
+	status = "okay";
+};
+
 /*
 &blsp1_uart2 {
 	status = "okay";
@@ -939,5 +974,13 @@
 };
 
 &gpu_iommu {
+	status = "okay";
+};
+
+&rng {
+	status = "okay";
+};
+
+&restart {
 	status = "okay";
 };
