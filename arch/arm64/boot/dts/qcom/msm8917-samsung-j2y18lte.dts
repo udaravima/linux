@@ -140,6 +140,10 @@
 		pmic@49 {
 			compatible = "siliconmitus,sm5703";
 			reg = <0x49>;
+			charge-enable-gpios = <&tlmm 129 GPIO_ACTIVE_LOW>;
+
+			pinctrl-0 = <&sm5703_chg_en_default>;
+			pinctrl-names = "default";
 
 			regulators {
 				sm5703_usbldo1: usbldo1 {
@@ -828,6 +832,13 @@
 
 	sdc2_cd_default: sdc2-cd-default-state {
 		pins = "gpio67";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	sm5703_chg_en_default: sm5703-chg-en-default-state {
+		pins = "gpio129";
 		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;
