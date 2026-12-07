@@ -3,8 +3,9 @@
  * DRM panel driver for Samsung EA8061S AMS498QV01 540x960 qHD Super AMOLED
  * video-mode panel (Samsung Galaxy J2 Pro 2018 / SM-J250Y / j2y18lte).
  *
- * Derived from Samsung downstream dsi_panel_EA8061S_AMS498QV01_qHD_octa_video.dtsi
- * and msm8916-generated panel-samsung-ea8061v-ams497ee01.c.
+ * Derived from Samsung downstream dsi_panel_EA8061S_AMS498QV01_qHD_octa_video.dtsi,
+ * msm8916-generated panel-samsung-ea8061v-ams497ee01.c, and community brightness
+ * dimming sequence from youheng7185/linux_j2y18lte.
  */
 
 #include <linux/backlight.h>
@@ -21,13 +22,19 @@
 #include <drm/drm_panel.h>
 #include <drm/drm_probe_helper.h>
 
+#define EA8061S_BL_MAX		255
+#define EA8061S_BL_DEFAULT	190
+#define EA8061S_NUM_CANDELA	62
+#define EA8061S_NUM_AID		45
+#define EA8061S_NUM_ELVSS	29
+
 static bool bl_lpm = true;
 module_param(bl_lpm, bool, 0644);
 MODULE_PARM_DESC(bl_lpm, "Send backlight DCS commands in LP mode (default: true)");
 
-static bool bl_long_f7 = true;
+static bool bl_long_f7 = false;
 module_param(bl_long_f7, bool, 0644);
-MODULE_PARM_DESC(bl_long_f7, "Send 0xF7 update as DCS Long Write 0x39 (default: true)");
+MODULE_PARM_DESC(bl_long_f7, "Send 0xF7 latch as DCS Long Write 0x39 (default: false)");
 
 struct ea8061s_ams498qv01 {
 	struct drm_panel panel;
@@ -43,10 +50,49 @@ static const struct regulator_bulk_data ea8061s_ams498qv01_supplies[] = {
 };
 
 /*
- * AID (AMOLED Impulse Driving) brightness table from
- * samsung,aid_tx_cmds_revA (5 nit .. 360 nit).
+ * Candela bucket mapping: raw userspace backlight [0..255] -> candela step [0..61]
+ * (5 nit .. 360 nit) from Samsung downstream candela_map_table_revA.
  */
-static const u16 ea8061s_aid_table[] = {
+struct ea8061s_candela_entry {
+	u16 cd;
+	u8 from;
+	u8 till;
+};
+
+static const struct ea8061s_candela_entry ea8061s_candela_map[EA8061S_NUM_CANDELA] = {
+	{   5,   0,   0 }, {   6,   1,   4 }, {   7,   5,   8 }, {   8,   9,  12 },
+	{   9,  13,  16 }, {  10,  17,  20 }, {  11,  21,  24 }, {  12,  25,  28 },
+	{  13,  29,  32 }, {  14,  33,  36 }, {  15,  37,  40 }, {  16,  41,  42 },
+	{  17,  43,  44 }, {  19,  45,  46 }, {  20,  47,  48 }, {  21,  49,  50 },
+	{  22,  51,  52 }, {  24,  53,  54 }, {  25,  55,  56 }, {  27,  57,  58 },
+	{  29,  59,  60 }, {  30,  61,  62 }, {  32,  63,  64 }, {  34,  65,  66 },
+	{  37,  67,  68 }, {  39,  69,  70 }, {  41,  71,  72 }, {  44,  73,  74 },
+	{  47,  75,  76 }, {  50,  77,  78 }, {  53,  79,  80 }, {  56,  81,  82 },
+	{  60,  83,  84 }, {  64,  85,  86 }, {  68,  87,  88 }, {  72,  89,  90 },
+	{  77,  91,  92 }, {  82,  93,  94 }, {  87,  95,  96 }, {  93,  97,  98 },
+	{  98,  99, 100 }, { 105, 101, 102 }, { 111, 103, 104 }, { 119, 105, 106 },
+	{ 126, 107, 108 }, { 134, 109, 111 }, { 143, 112, 114 }, { 152, 115, 117 },
+	{ 162, 118, 120 }, { 172, 121, 124 }, { 183, 125, 128 }, { 195, 129, 139 },
+	{ 207, 140, 150 }, { 220, 151, 161 }, { 234, 162, 172 }, { 249, 173, 183 },
+	{ 265, 184, 194 }, { 282, 195, 206 }, { 300, 207, 218 }, { 316, 219, 229 },
+	{ 333, 230, 241 }, { 360, 242, 255 },
+};
+
+static const u8 ea8061s_aid_map[EA8061S_NUM_CANDELA] = {
+	 0,  1,  2,  3,  4,  5,  6,  7,  8,  9,
+	10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+	20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+	30, 31, 32, 33, 34, 34, 34, 34, 34, 34,
+	34, 34, 34, 34, 34, 35, 36, 37, 38, 39,
+	40, 41, 42, 43, 44, 44, 44, 44, 44, 44,
+	44, 44,
+};
+
+/*
+ * AID (AMOLED Impulse Driving) AOR ratio table from samsung,aid_tx_cmds_revA
+ * (5 nit .. 360 nit).
+ */
+static const u16 ea8061s_aid_table[EA8061S_NUM_AID] = {
 	0x03b3, 0x03ac, 0x03a5, 0x039f, 0x0398, 0x0391, 0x038b, 0x0384,
 	0x037f, 0x0376, 0x036f, 0x0369, 0x0360, 0x0355, 0x034e, 0x0345,
 	0x033c, 0x032d, 0x0322, 0x0312, 0x0302, 0x02f8, 0x02e8, 0x02d8,
@@ -55,18 +101,50 @@ static const u16 ea8061s_aid_table[] = {
 	0x00f0, 0x00bf, 0x0088, 0x0052, 0x000a,
 };
 
-/*
- * ELVSS second parameter (0xB6 0xCC <val>) matching ea8061s_aid_table
- * from samsung,elvss_tx_cmds_revA / samsung,elvss_map_table_revA.
- */
-static const u8 ea8061s_elvss_table[] = {
-	0x87, 0x87, 0x87, 0x87, 0x87, 0x87, 0x87, 0x87,
-	0x87, 0x87, 0x87, 0x87, 0x87, 0x87, 0x87, 0x89,
-	0x8b, 0x8d, 0x8f, 0x91, 0x93, 0x95, 0x95, 0x95,
-	0x95, 0x95, 0x95, 0x95, 0x95, 0x95, 0x95, 0x95,
-	0x95, 0x95, 0x95, 0x92, 0x92, 0x92, 0x91, 0x91,
-	0x91, 0x90, 0x90, 0x8f, 0x87,
+static const u8 ea8061s_elvss_map[EA8061S_NUM_CANDELA] = {
+	 0,  0,  0,  0,  0,  0,  0,  0,  0,  0,
+	 0,  0,  0,  0,  0,  1,  2,  3,  4,  5,
+	 6,  7,  7,  7,  7,  7,  7,  7,  7,  7,
+	 7,  7,  7,  7,  7,  7,  7,  8,  8,  8,
+	 8,  8,  9, 10, 11, 12, 13, 14, 15, 16,
+	17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+	27, 28,
 };
+
+/*
+ * ELVSS second parameter (0xB6 0xCC <val>) from samsung,elvss_tx_cmds_revA.
+ */
+static const u8 ea8061s_elvss_table[EA8061S_NUM_ELVSS] = {
+	0x87, 0x89, 0x8b, 0x8d, 0x8f, 0x91, 0x93, 0x95,
+	0x94, 0x93, 0x93, 0x93, 0x92, 0x92, 0x92, 0x92,
+	0x91, 0x91, 0x91, 0x90, 0x90, 0x8f, 0x8f, 0x8d,
+	0x8c, 0x8b, 0x8a, 0x89, 0x87,
+};
+
+/* 360 nit 2.2 default Gamma register payload (0xCA + 33 bytes) */
+static const u8 ea8061s_gamma_360nit[] = {
+	0xca,
+	0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+	0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+	0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+	0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+	0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+	0x00, 0x00, 0x00,
+};
+
+static int ea8061s_candela_lookup(int bl)
+{
+	int i;
+
+	if (bl < 0)
+		return 0;
+	for (i = 0; i < EA8061S_NUM_CANDELA; i++) {
+		if (bl >= ea8061s_candela_map[i].from &&
+		    bl <= ea8061s_candela_map[i].till)
+			return i;
+	}
+	return EA8061S_NUM_CANDELA - 1;
+}
 
 static void ea8061s_dcs_write_long_multi(struct mipi_dsi_multi_context *ctx,
 					 const void *data, size_t len)
@@ -111,59 +189,82 @@ static void ea8061s_ams498qv01_reset(struct ea8061s_ams498qv01 *ctx)
 	msleep(150);
 }
 
+static void ea8061s_write_brightness_multi(struct mipi_dsi_multi_context *dsi_ctx,
+					   int bl_level)
+{
+	int ci = ea8061s_candela_lookup(bl_level);
+	u16 aid = ea8061s_aid_table[ea8061s_aid_map[ci]];
+	u8 elvss = ea8061s_elvss_table[ea8061s_elvss_map[ci]];
+	const u8 aid_cmd[] = { 0xb2, 0x00, 0x00, aid >> 8, aid & 0xff };
+	const u8 elvss_cmd[] = { 0xb6, 0xcc, elvss };
+	const u8 upd_cmd[] = { 0xf7, 0x03 };
+
+	/* Unlock level-1 test key */
+	mipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xf0, 0x5a, 0x5a);
+
+	/* HBM off & ACL off */
+	mipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x53, 0x00);
+	mipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xb5, 0x08, 0x7f, 0x0a, 0x00, 0x27);
+	mipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x55, 0x00);
+
+	/* AID (AOR ratio), ELVSS, and 360-nit Gamma table */
+	mipi_dsi_dcs_write_buffer_multi(dsi_ctx, aid_cmd, sizeof(aid_cmd));
+	mipi_dsi_dcs_write_buffer_multi(dsi_ctx, elvss_cmd, sizeof(elvss_cmd));
+	mipi_dsi_dcs_write_buffer_multi(dsi_ctx, ea8061s_gamma_360nit,
+					sizeof(ea8061s_gamma_360nit));
+
+	/* Latch Gamma + AID update */
+	if (bl_long_f7)
+		ea8061s_dcs_write_long_multi(dsi_ctx, upd_cmd, sizeof(upd_cmd));
+	else
+		mipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xf7, 0x03);
+
+	/* Lock level-1 test key */
+	mipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xf0, 0xa5, 0xa5);
+}
+
 static int ea8061s_ams498qv01_on(struct ea8061s_ams498qv01 *ctx)
 {
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
-	int level = ctx->panel.backlight ? ctx->panel.backlight->props.brightness : 36;
-	u16 aid;
-	u8 elvss;
+	int bl = ctx->panel.backlight ?
+		 ctx->panel.backlight->props.brightness : EA8061S_BL_DEFAULT;
+	int ci = ea8061s_candela_lookup(bl);
+	u16 aid = ea8061s_aid_table[ea8061s_aid_map[ci]];
+	u8 elvss = ea8061s_elvss_table[ea8061s_elvss_map[ci]];
+	const u8 ba_cmd[] = { 0xba, 0xc4 };
+	const u8 aid_cmd[] = { 0xb2, 0x00, 0x00, aid >> 8, aid & 0xff };
+	const u8 elvss_cmd[] = { 0xb6, 0xcc, elvss };
+	const u8 upd_cmd[] = { 0xf7, 0x03 };
 
-	if (level < 0)
-		level = 0;
-	if (level >= ARRAY_SIZE(ea8061s_aid_table))
-		level = ARRAY_SIZE(ea8061s_aid_table) - 1;
+	/* TEST KEY Enable */
+	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf0, 0x5a, 0x5a);
+	/* Source Slew */
+	ea8061s_dcs_write_long_multi(&dsi_ctx, ba_cmd, sizeof(ba_cmd));
+	/* 360 nit 2.2 default Gamma */
+	mipi_dsi_dcs_write_buffer_multi(&dsi_ctx, ea8061s_gamma_360nit,
+					sizeof(ea8061s_gamma_360nit));
+	/* AID Setting */
+	mipi_dsi_dcs_write_buffer_multi(&dsi_ctx, aid_cmd, sizeof(aid_cmd));
+	/* ELVSS Setting */
+	mipi_dsi_dcs_write_buffer_multi(&dsi_ctx, elvss_cmd, sizeof(elvss_cmd));
+	/* Gamma, AID Update */
+	ea8061s_dcs_write_long_multi(&dsi_ctx, upd_cmd, sizeof(upd_cmd));
+	/* A-swire Setting */
+	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb8, 0x19, 0x00);
 
-	aid = ea8061s_aid_table[level];
-	elvss = ea8061s_elvss_table[level];
+	/* Sleep Out and wait minimum 20ms */
+	mipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);
+	mipi_dsi_msleep(&dsi_ctx, 20);
 
-	{
-		const u8 ba_cmd[] = { 0xba, 0xc4 };
-		const u8 aid_cmd[] = { 0xb2, 0x00, 0x00, aid >> 8, aid & 0xff };
-		const u8 elvss_cmd[] = { 0xb6, 0xcc, elvss };
-		const u8 upd_cmd[] = { 0xf7, 0x03 };
+	/* TEST KEY Disable and wait 120ms for ELVSS to stabilise */
+	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf0, 0xa5, 0xa5);
+	mipi_dsi_msleep(&dsi_ctx, 120);
 
-		/* TEST KEY Enable */
-		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf0, 0x5a, 0x5a);
-		/* Source Slew */
-		ea8061s_dcs_write_long_multi(&dsi_ctx, ba_cmd, sizeof(ba_cmd));
-		/* 360 nit 2.2 default Gamma */
-		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xca,
-					     0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
-					     0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-					     0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-					     0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-					     0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-					     0x00, 0x00, 0x00);
-		/* AID Setting */
-		mipi_dsi_dcs_write_buffer_multi(&dsi_ctx, aid_cmd, sizeof(aid_cmd));
-		/* ELVSS Setting */
-		mipi_dsi_dcs_write_buffer_multi(&dsi_ctx, elvss_cmd, sizeof(elvss_cmd));
-		/* Gamma, AID Update */
-		ea8061s_dcs_write_long_multi(&dsi_ctx, upd_cmd, sizeof(upd_cmd));
-		/* A-swire Setting */
-		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb8, 0x19, 0x00);
+	/* Program HBM/ACL off + current brightness level before Display On */
+	ea8061s_write_brightness_multi(&dsi_ctx, bl);
 
-		/* Sleep Out and wait minimum 20ms */
-		mipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);
-		mipi_dsi_msleep(&dsi_ctx, 20);
-
-		/* TEST KEY Disable and wait 120ms */
-		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf0, 0xa5, 0xa5);
-		mipi_dsi_msleep(&dsi_ctx, 120);
-
-		/* Display On */
-		mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
-	}
+	/* Display On */
+	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
 
 	return dsi_ctx.accum_err;
 }
@@ -261,40 +362,19 @@ static int ea8061s_ams498qv01_bl_update_status(struct backlight_device *bl)
 	struct ea8061s_ams498qv01 *ctx = bl_get_data(bl);
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
 	unsigned long saved_flags = ctx->dsi->mode_flags;
-	int level = backlight_get_brightness(bl);
-	u16 aid;
-	u8 elvss;
+	int level;
 
-	if (!ctx->prepared)
+	if (!ctx->prepared || backlight_is_blank(bl))
 		return 0;
 
-	if (level < 0)
-		level = 0;
-	if (level >= ARRAY_SIZE(ea8061s_aid_table))
-		level = ARRAY_SIZE(ea8061s_aid_table) - 1;
-
-	aid = ea8061s_aid_table[level];
-	elvss = ea8061s_elvss_table[level];
+	level = backlight_get_brightness(bl);
 
 	if (bl_lpm)
 		ctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
 	else
 		ctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
 
-	{
-		const u8 aid_cmd[] = { 0xb2, 0x00, 0x00, aid >> 8, aid & 0xff };
-		const u8 elvss_cmd[] = { 0xb6, 0xcc, elvss };
-		const u8 upd_cmd[] = { 0xf7, 0x03 };
-
-		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf0, 0x5a, 0x5a);
-		mipi_dsi_dcs_write_buffer_multi(&dsi_ctx, aid_cmd, sizeof(aid_cmd));
-		mipi_dsi_dcs_write_buffer_multi(&dsi_ctx, elvss_cmd, sizeof(elvss_cmd));
-		if (bl_long_f7)
-			ea8061s_dcs_write_long_multi(&dsi_ctx, upd_cmd, sizeof(upd_cmd));
-		else
-			mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf7, 0x03);
-		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf0, 0xa5, 0xa5);
-	}
+	ea8061s_write_brightness_multi(&dsi_ctx, level);
 
 	ctx->dsi->mode_flags = saved_flags;
 
@@ -312,8 +392,8 @@ ea8061s_ams498qv01_create_backlight(struct ea8061s_ams498qv01 *ctx)
 	const struct backlight_properties props = {
 		.type = BACKLIGHT_RAW,
 		.scale = BACKLIGHT_SCALE_NON_LINEAR,
-		.brightness = 36,
-		.max_brightness = ARRAY_SIZE(ea8061s_aid_table) - 1,
+		.brightness = EA8061S_BL_DEFAULT,
+		.max_brightness = EA8061S_BL_MAX,
 	};
 
 	return devm_backlight_device_register(dev, dev_name(dev), dev, ctx,
@@ -350,7 +430,9 @@ static int ea8061s_ams498qv01_probe(struct mipi_dsi_device *dsi)
 
 	dsi->lanes = 2;
 	dsi->format = MIPI_DSI_FMT_RGB888;
-	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST;
+	dsi->mode_flags = MIPI_DSI_MODE_VIDEO |
+			  MIPI_DSI_MODE_VIDEO_BURST |
+			  MIPI_DSI_MODE_NO_EOT_PACKET;
 
 	ctx->panel.prepare_prev_first = true;
 
