@@ -182,6 +182,12 @@
 					regulator-min-microvolt = <1200000>;
 					regulator-max-microvolt = <1200000>;
 				};
+
+				sm5703_vbus: vbus {
+					regulator-name = "sm5703_vbus";
+					regulator-min-microvolt = <5000000>;
+					regulator-max-microvolt = <5000000>;
+				};
 			};
 		};
 	};
@@ -907,6 +913,7 @@
 
 &usb {
 	extcon = <&muic>, <&muic>;
+	vbus-supply = <&sm5703_vbus>;
 	status = "okay";
 };
 
