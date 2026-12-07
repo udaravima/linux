@@ -445,7 +445,7 @@
 
 			csiphy0_ep: endpoint {
 				clock-lanes = <7>;
-				data-lanes = <0 1>;
+				data-lanes = <0 1 2 3>;
 				remote-endpoint = <&rear_cam_ep>;
 			};
 		};
@@ -467,6 +467,13 @@
 };
 
 &cci_i2c0 {
+	rear_cam_vcm: actuator@c {
+		compatible = "dongwoon,dw9768";
+		reg = <0x0c>;
+		vin-supply = <&reg_cam_vio>;
+		vdd-supply = <&pm8937_l10>;
+	};
+
 	camera-sensor@20 {
 		compatible = "hynix,hi846";
 		reg = <0x20>;
@@ -484,13 +491,14 @@
 		vddd-supply = <&reg_cam_vdig>;
 		vddio-supply = <&reg_cam_vio>;
 
+		lens-focus = <&rear_cam_vcm>;
 		orientation = <1>;
 		rotation = <270>;
 
 		port {
 			rear_cam_ep: endpoint {
-				data-lanes = <1 2>;
-				link-frequencies = /bits/ 64 <80000000 200000000>;
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <80000000 200000000 360000000>;
 				remote-endpoint = <&csiphy0_ep>;
 			};
 		};

@@ -1027,6 +1027,57 @@ static const struct hi846_reg mode_1632x1224_mipi_4lane[] = {
 	{HI846_REG_TG_ENABLE,			0x0100},
 };
 
+static const struct hi846_reg mode_3264x2448_config[] = {
+	{HI846_REG_MODE_SELECT,			0x0000},
+	{HI846_REG_Y_ODD_INC_FOBP,		0x1111},
+	{HI846_REG_Y_ODD_INC_VACT,		0x1111},
+	{HI846_REG_Y_ADDR_START_VACT_H,		0x0040},
+	{HI846_REG_Y_ADDR_END_VACT_H,		0x09cf},
+	{HI846_REG_UNKNOWN_005C,		0x2101},
+	{HI846_REG_FLL,				0x09de},
+	{HI846_REG_LLP,				0x0ed8},
+	{HI846_REG_BINNING_MODE,		0x0022},
+	{HI846_REG_HBIN_MODE,			0x0000},
+	{HI846_REG_UNKNOWN_0A24,		0x0000},
+	{HI846_REG_X_START_H,			0x0000},
+	{HI846_REG_X_OUTPUT_SIZE_H,		0x0cc0},
+	{HI846_REG_Y_OUTPUT_SIZE_H,		0x0990},
+	{HI846_REG_EXPOSURE,			0x09d8},
+
+	/* For OTP */
+	{HI846_REG_UNKNOWN_021C,		0x0003},
+	{HI846_REG_UNKNOWN_021E,		0x0235},
+
+	{HI846_REG_ISP_EN_H,			0x015a},
+	{HI846_REG_UNKNOWN_0418,		0x0000},
+	{HI846_REG_UNKNOWN_0B02,		0xe04d},
+	{HI846_REG_UNKNOWN_0B10,		0x6821},
+	{HI846_REG_UNKNOWN_0B12,		0x0120},
+	{HI846_REG_UNKNOWN_0B14,		0x0001},
+	{HI846_REG_UNKNOWN_2008,		0x38fd},
+	{HI846_REG_UNKNOWN_326E,		0x0000},
+};
+
+static const struct hi846_reg mode_3264x2448_mipi_4lane[] = {
+	/* 720Mbps (360MHz link freq @ 24MHz MCLK) */
+	{HI846_REG_UNKNOWN_0900,		0x0300},
+	{HI846_REG_MIPI_TX_OP_MODE,		0xc319},
+	{HI846_REG_UNKNOWN_0914,		0xc109},
+	{HI846_REG_TCLK_PREPARE,		0x061a},
+	{HI846_REG_UNKNOWN_0918,		0x0407},
+	{HI846_REG_THS_ZERO,			0x0a0b},
+	{HI846_REG_TCLK_POST,			0x0e08},
+	{HI846_REG_UNKNOWN_091E,		0x0a00},
+	{HI846_REG_UNKNOWN_090C,		0x0427},
+	{HI846_REG_UNKNOWN_090E,		0x0059},
+	{HI846_REG_UNKNOWN_0954,		0x0089},
+	{HI846_REG_UNKNOWN_0956,		0x0000},
+	{HI846_REG_UNKNOWN_0958,		0xca80},
+	{HI846_REG_UNKNOWN_095A,		0x9240},
+	{HI846_REG_PLL_CFG_MIPI2_H,		0x4124},
+	{HI846_REG_TG_ENABLE,			0x0100},
+};
+
 static const char * const hi846_test_pattern_menu[] = {
 	"Disabled",
 	"Solid Colour",
@@ -1042,9 +1093,11 @@ static const char * const hi846_test_pattern_menu[] = {
 
 #define FREQ_INDEX_640	0
 #define FREQ_INDEX_1280	1
+#define FREQ_INDEX_3264	2
 static const s64 hi846_link_freqs[] = {
 	[FREQ_INDEX_640] = 80000000,
 	[FREQ_INDEX_1280] = 200000000,
+	[FREQ_INDEX_3264] = 360000000,
 };
 
 static const struct hi846_reg_list hi846_init_regs_list_2lane = {
@@ -1134,6 +1187,31 @@ static const struct hi846_mode supported_modes[] = {
 			.width = 1632 * 2,
 			.height = 1224 * 2,
 		},
+	},
+	{
+		.width = 3264,
+		.height = 2448,
+		.link_freq_index = FREQ_INDEX_3264,
+		.fps = 30,
+		.frame_len = 2526,
+		.llp = HI846_LINE_LENGTH,
+		.reg_list_config = {
+			.num_of_regs = ARRAY_SIZE(mode_3264x2448_config),
+			.regs = mode_3264x2448_config,
+		},
+		.reg_list_2lane = {
+			.num_of_regs = 0,
+		},
+		.reg_list_4lane = {
+			.num_of_regs = ARRAY_SIZE(mode_3264x2448_mipi_4lane),
+			.regs = mode_3264x2448_mipi_4lane,
+		},
+		.crop = {
+			.left = 0x0,
+			.top = 0x0,
+			.width = 3264,
+			.height = 2448,
+		},
 	}
 };
 
@@ -1204,14 +1282,19 @@ static u64 hi846_get_link_freq(struct hi846 *hi846)
 	return hi846_link_freqs[index];
 }
 
-static u64 hi846_calc_pixel_rate(struct hi846 *hi846)
+static u64 hi846_calc_pixel_rate_for_freq(u64 link_freq, u8 nr_lanes)
 {
-	u64 link_freq = hi846_get_link_freq(hi846);
-	u64 pixel_rate = link_freq * 2 * hi846->nr_lanes;
+	u64 pixel_rate = link_freq * 2 * nr_lanes;
 
 	do_div(pixel_rate, HI846_RGB_DEPTH);
 
 	return pixel_rate;
+}
+
+static u64 hi846_calc_pixel_rate(struct hi846 *hi846)
+{
+	return hi846_calc_pixel_rate_for_freq(hi846_get_link_freq(hi846),
+					      hi846->nr_lanes);
 }
 
 static int hi846_read_reg(struct hi846 *hi846, u16 reg, u8 *val)
@@ -1432,15 +1515,18 @@ static int hi846_init_controls(struct hi846 *hi846)
 		v4l2_ctrl_new_int_menu(ctrl_hdlr, &hi846_ctrl_ops,
 				       V4L2_CID_LINK_FREQ,
 				       ARRAY_SIZE(hi846_link_freqs) - 1,
-				       0, hi846_link_freqs);
+				       hi846_get_link_freq_index(hi846),
+				       hi846_link_freqs);
 	if (hi846->link_freq)
 		hi846->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 
 	hi846->pixel_rate =
 		v4l2_ctrl_new_std(ctrl_hdlr, &hi846_ctrl_ops,
 				  V4L2_CID_PIXEL_RATE, 0,
-				  hi846_calc_pixel_rate(hi846), 1,
-				  hi846_calc_pixel_rate(hi846));
+				  hi846_calc_pixel_rate_for_freq(
+					hi846_link_freqs[ARRAY_SIZE(hi846_link_freqs) - 1],
+					hi846->nr_lanes),
+				  1, hi846_calc_pixel_rate(hi846));
 	hi846->vblank = v4l2_ctrl_new_std(ctrl_hdlr, &hi846_ctrl_ops,
 					  V4L2_CID_VBLANK,
 					  hi846->cur_mode->frame_len -
@@ -1636,6 +1722,9 @@ static int hi846_power_on(struct hi846 *hi846)
 {
 	int ret;
 
+	if (hi846->rst_gpio)
+		gpiod_set_value_cansleep(hi846->rst_gpio, 1);
+
 	ret = regulator_bulk_enable(HI846_NUM_SUPPLIES, hi846->supplies);
 	if (ret < 0)
 		return ret;
@@ -1647,11 +1736,10 @@ static int hi846_power_on(struct hi846 *hi846)
 	if (hi846->shutdown_gpio)
 		gpiod_set_value_cansleep(hi846->shutdown_gpio, 0);
 
-	/* 30us = 2400 cycles at 80Mhz */
-	usleep_range(30, 60);
+	usleep_range(2000, 3000);
 	if (hi846->rst_gpio)
 		gpiod_set_value_cansleep(hi846->rst_gpio, 0);
-	usleep_range(30, 60);
+	usleep_range(5000, 6000);
 
 	return 0;
 
@@ -1714,6 +1802,8 @@ static int hi846_set_format(struct v4l2_subdev *sd,
 				      width, height, mf->width, mf->height);
 	if (hi846->nr_lanes == 4 && !mode->reg_list_4lane.num_of_regs)
 		mode = &supported_modes[1];
+	else if (hi846->nr_lanes == 2 && !mode->reg_list_2lane.num_of_regs)
+		mode = &supported_modes[2];
 
 	mf->width = mode->width;
 	mf->height = mode->height;
@@ -1967,10 +2057,17 @@ static s64 hi846_check_link_freqs(struct hi846 *hi846,
 				  struct v4l2_fwnode_endpoint *ep)
 {
 	const s64 *freqs = hi846_link_freqs;
-	int freqs_count = ARRAY_SIZE(hi846_link_freqs);
-	int i, j;
+	int i, j, m;
 
-	for (i = 0; i < freqs_count; i++) {
+	for (m = 0; m < ARRAY_SIZE(supported_modes); m++) {
+		if (hi846->nr_lanes == 2 &&
+		    !supported_modes[m].reg_list_2lane.num_of_regs)
+			continue;
+		if (hi846->nr_lanes == 4 &&
+		    !supported_modes[m].reg_list_4lane.num_of_regs)
+			continue;
+
+		i = supported_modes[m].link_freq_index;
 		for (j = 0; j < ep->nr_of_link_frequencies; j++)
 			if (freqs[i] == ep->link_frequencies[j])
 				break;
